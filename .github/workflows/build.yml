@@ -1,0 +1,50 @@
+name: Build J2ME
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Cache libs
+        uses: actions/cache@v4
+        with:
+          path: lib
+          key: j2me-libs-v1
+
+      - name: Build
+        run: |
+          set -o pipefail
+          VERSION="0.1.${{ github.run_number }}" bash build.sh 2>&1 | tee build.log
+
+      - name: Report errors
+        if: failure()
+        run: |
+          grep -iE "error|exception|warning|cannot|not found" build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LegendOfMyHeart
+          path: dist/
+
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest dist/* --target "$GITHUB_SHA" \
+            --title "Остання збірка (0.1.${{ github.run_number }})" \
+            --notes "Автоматична збірка з коміту $GITHUB_SHA. Завантаж LegendOfMyHeart.jar і відкрий у J2ME Loader або передай на телефон."
