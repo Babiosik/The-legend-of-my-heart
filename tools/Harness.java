@@ -10,6 +10,7 @@ public class Harness {
     static int shot = 0;
     static String out = "tools/out";
     static int errors = 0;
+    static int strikes = 0;
 
     static void err(String s) { System.out.println("ERROR: " + s); errors++; }
 
@@ -17,6 +18,7 @@ public class Harness {
         if (a.length > 0) { String[] wh = a[0].split("x"); Canvas.W = Integer.parseInt(wh[0]); Canvas.H = Integer.parseInt(wh[1]); }
         new File(out).mkdirs();
         validate();
+        Game.HEADLESS = true;
         LegendMIDlet m = new LegendMIDlet();
         m.harnessStart();
         g = (Game) Display.current;
@@ -31,11 +33,30 @@ public class Harness {
         key(35); snap("menu"); key(56); key(53); snap("status"); key(53); key(56); key(53); snap("journal"); key(53); key(-7);
         goTo(3, 5); key(50); snap("shop"); key(-7);
         playthrough();
+        rangedDemo(1); rangedDemo(2);
         System.out.println(errors == 0 ? "ALL OK" : ("ERRORS: " + errors));
         if (errors > 0) System.exit(1);
     }
 
-    static void key(int k) { g.harnessKey(k); }
+    /** tap: press, one frame, release, one frame */
+    static void key(int k) { g.harnessKey(k); g.step(); g.harnessRelease(k); g.step(); }
+    static void ticks(int n) { for (int i = 0; i < n; i++) g.step(); }
+    static final int[] DIRK = {50, 54, 56, 52};
+
+    /** Move one tile (or strike if an enemy stands there). */
+    static void act(int d) {
+        int nx = g.px + Game.DX[d], ny = g.py + Game.DY[d];
+        if (g.mobAt(nx, ny) != null) {
+            key(DIRK[d]);           // turn to face
+            g.harnessKey(53); g.step(); g.step();
+            if (strikes++ < 3) try { snap("strike"); } catch (Exception e) { }
+            g.harnessRelease(53); ticks(5);
+        } else {
+            key(DIRK[d]);
+            int guard = 0;
+            while (g.hMoveT > 0 && guard++ < 20) g.step();
+        }
+    }
 
     static void snap(String name) throws Exception {
         BufferedImage bi = new BufferedImage(Canvas.W, Canvas.H, BufferedImage.TYPE_INT_RGB);
@@ -117,7 +138,7 @@ public class Harness {
             if (g.px == tx && g.py == ty) return;
             int d = firstStep(tx, ty);
             if (d < 0) { err("no path map " + g.map + " to " + tx + "," + ty + " from " + g.px + "," + g.py); return; }
-            key(new int[]{50, 54, 56, 52}[d]);
+            act(d);
             if (g.hp < g.maxHp / 3) { g.potH = Math.max(g.potH, 1); key(48); }
         }
         err("goTo timeout " + tx + "," + ty + " map " + g.map);
@@ -151,13 +172,14 @@ public class Harness {
             if (g.state == Game.ST_DIALOG) { if (i < 60) snap("bossdlg"); key(53); continue; }
             b = g.bossOnMap();
             if (b == null) break;
-            if (Math.abs(b.x - g.px) + Math.abs(b.y - g.py) == 1) {
+            if (Math.abs(b.x - g.px) + Math.abs(b.y - g.py) == 1 && b.moveT == 0) {
                 int d = b.x > g.px ? 1 : b.x < g.px ? 3 : b.y > g.py ? 2 : 0;
-                key(new int[]{50, 54, 56, 52}[d]);
+                act(d);
+                if (i == 20) snap("bossfight");
             } else {
                 int d = firstStep(b.x, b.y);
-                if (d < 0) { err("no path to boss"); return; }
-                key(new int[]{50, 54, 56, 52}[d]);
+                if (d < 0) { ticks(2); continue; }
+                act(d);
             }
             if (g.hp < g.maxHp / 2) { g.potH = Math.max(g.potH, 1); key(48); }
         }
@@ -173,12 +195,27 @@ public class Harness {
             boolean done = false;
             for (int d = 0; d < 4 && !done; d++) if (World.NEIGH[from][d] == to) {
                 goTo(World.ENTRY[from][d * 2], World.ENTRY[from][d * 2 + 1]);
-                key(new int[]{50, 54, 56, 52}[d]);
+                act(d);
                 done = true;
             }
-            for (int[] w : World.WARPS) if (!done && w[0] == from && w[3] == to) { goTo(w[1], w[2]); done = true; }
+            for (int[] w : World.WARPS) if (!done && w[0] == from && w[3] == to) { goTo(w[1], w[2]); ticks(6); done = true; }
             if (g.map != to) err("travel failed " + from + "->" + to + " now " + g.map + " at " + g.px + "," + g.py);
         }
+    }
+
+    /** Start a hero in the forest with a wolf in line, fire the skill and snapshot the flight. */
+    static void rangedDemo(int h) throws Exception {
+        g.newGame(h);
+        while (g.state == Game.ST_DIALOG) key(53);
+        g.loadMap(World.F1, 10, 6);
+        g.nMobs = 0;
+        g.mobs[g.nMobs++] = new Mob(1, 10, 11, 100);
+        g.mobs[g.nMobs++] = new Mob(0, 12, 7, 100);
+        g.calm = 0;
+        key(56); ticks(5);             // step down, face down
+        g.harnessKey(49); g.step(); g.harnessRelease(49);
+        ticks(3); snap("skill" + h);
+        for (int i = 0; i < 25; i++) { g.step(); if (g.mobs[0] != null && g.mobs[0].windup > 0) { snap("windup" + h); break; } }
     }
 
     static void playthrough() throws Exception {

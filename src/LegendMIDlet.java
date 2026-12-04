@@ -7,12 +7,14 @@ public class LegendMIDlet extends MIDlet {
     protected void startApp() {
         if (game == null) game = new Game(this);
         Display.getDisplay(this).setCurrent(game);
+        game.start();
     }
 
     protected void pauseApp() {
     }
 
     protected void destroyApp(boolean unconditional) {
+        if (game != null) game.stop();
     }
 
     void quit() {

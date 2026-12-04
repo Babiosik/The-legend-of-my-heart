@@ -5,7 +5,8 @@ import javax.microedition.lcdui.Image;
  * Everything is generated in code, so the JAR needs no image assets.
  */
 public final class Gfx {
-    public static final int TS = 16;
+    public static int SCALE = 2;
+    public static int TS = 16;
 
     private static final String PAL_CH = "kwrRgGbByonNsaApPclmtdei";
     private static final int[] PAL = {
@@ -114,7 +115,19 @@ public final class Gfx {
     private static Image[][] tileCache = new Image[3][TILE_CH.length()];
     private static Image[] spr = new Image[SPRITES.length];
     private static Image[] sprM = new Image[SPRITES.length];
+    private static Image[] sprW = new Image[SPRITES.length * 2];
     private static Image[] portrait = new Image[3];
+
+    /** Changes the pixel scale (2 = 16px tiles, 3 = 24px tiles) and drops caches. */
+    public static void setScale(int s) {
+        if (s == SCALE) return;
+        SCALE = s;
+        TS = 8 * s;
+        tileCache = new Image[3][TILE_CH.length()];
+        spr = new Image[SPRITES.length];
+        sprM = new Image[SPRITES.length];
+        sprW = new Image[SPRITES.length * 2];
+    }
 
     static int col(char c) {
         int i = PAL_CH.indexOf(c);
@@ -122,13 +135,17 @@ public final class Gfx {
     }
 
     private static void paint(int[] px, String[] art, int scale, boolean mirror) {
+        paint(px, art, scale, mirror, 0);
+    }
+
+    private static void paint(int[] px, String[] art, int scale, boolean mirror, int solid) {
         int size = 8 * scale;
         for (int y = 0; y < 8; y++) {
             String row = art[y];
             for (int x = 0; x < 8; x++) {
                 char c = row.charAt(mirror ? 7 - x : x);
                 if (c == '.') continue;
-                int v = 0xFF000000 | col(c);
+                int v = 0xFF000000 | (solid != 0 ? solid : col(c));
                 for (int yy = 0; yy < scale; yy++) {
                     int base = (y * scale + yy) * size + x * scale;
                     for (int xx = 0; xx < scale; xx++) px[base + xx] = v;
@@ -151,11 +168,12 @@ public final class Gfx {
         Image im = tileCache[ground][i];
         if (im != null) return im;
         int[] px = new int[TS * TS];
+        int sc = SCALE;
         String[] g = ground == 1 ? FLOOR : (ground == 2 ? MARSH : GRASS);
         String[] art = TILE_ART[i];
         // ground first (for transparent or ground tiles)
-        if (art == null || art[0].indexOf('.') >= 0 || hasDot(art)) paint(px, g, 2, false);
-        if (art != null) paint(px, art, 2, false);
+        if (art == null || hasDot(art)) paint(px, g, sc, false);
+        if (art != null) paint(px, art, sc, false);
         im = Image.createRGBImage(px, TS, TS, false);
         tileCache[ground][i] = im;
         return im;
@@ -168,11 +186,23 @@ public final class Gfx {
 
     public static Image sprite(int id, boolean mirror) {
         if (mirror) {
-            if (sprM[id] == null) sprM[id] = sprite(SPRITES[id], 2, true);
+            if (sprM[id] == null) sprM[id] = sprite(SPRITES[id], SCALE, true);
             return sprM[id];
         }
-        if (spr[id] == null) spr[id] = sprite(SPRITES[id], 2, false);
+        if (spr[id] == null) spr[id] = sprite(SPRITES[id], SCALE, false);
         return spr[id];
+    }
+
+    /** White silhouette, used for the hit flash. */
+    public static Image flash(int id, boolean mirror) {
+        int k = id * 2 + (mirror ? 1 : 0);
+        if (sprW[k] == null) {
+            int size = 8 * SCALE;
+            int[] px = new int[size * size];
+            paint(px, SPRITES[id], SCALE, mirror, 0xFFFFFF);
+            sprW[k] = Image.createRGBImage(px, size, size, true);
+        }
+        return sprW[k];
     }
 
     public static Image portrait(int hero) {

@@ -17,5 +17,7 @@ public abstract class Canvas extends Displayable {
     protected void keyReleased(int k) {}
     protected abstract void paint(Graphics g);
     public void harnessKey(int k) { keyPressed(k); }
+    public void harnessRelease(int k) { keyReleased(k); }
+    protected void sizeChanged(int w, int h) {}
     public void harnessPaint(Graphics g) { paint(g); }
 }
